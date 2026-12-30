@@ -27,6 +27,10 @@ def create_app(client_factory=BlueFolderClient):
     def require_wrapper_key():
         if request.path == "/health":
             return None
+        # The exact PII endpoint enforces its own stronger, separate key.
+        # No other route accepts that key in place of the wrapper key.
+        if request.endpoint == "service_request_verified_contact":
+            return None
         if not _authorized():
             return jsonify({"error": "unauthorized"}), 401
         return None
@@ -35,7 +39,7 @@ def create_app(client_factory=BlueFolderClient):
     def health():
         # Header-only capability marker: keep the existing JSON contract unchanged.
         response = jsonify({"status": "ok"})
-        response.headers["X-ARCOM-Connector-Revision"] = "contact-evidence-v2"
+        response.headers["X-ARCOM-Connector-Revision"] = "contact-evidence-v3"
         return response
 
     @app.get("/users")
@@ -148,9 +152,14 @@ def create_app(client_factory=BlueFolderClient):
             response.headers["Pragma"] = "no-cache"
             return response
 
-        expected = os.getenv("ARCOM_WRAPPER_API_KEY")
-        if not expected:
-            return reply({"error": "verified contact requires configured wrapper authentication"}, 503)
+        wrapper_key = os.getenv("ARCOM_WRAPPER_API_KEY", "")
+        expected = os.getenv("ARCOM_VERIFIED_CONTACT_API_KEY", "")
+        # Require a distinct dedicated secret; the shared connector key can never
+        # authorize contact PII, even if the feature flag is set accidentally.
+        if (not wrapper_key or len(expected) < 32
+                or not expected.isascii()
+                or hmac.compare_digest(expected.encode(), wrapper_key.encode())):
+            return reply({"error": "verified contact authentication unavailable"}, 503)
         supplied = request.headers.get("X-ARCOM-API-Key", "")
         if not hmac.compare_digest(supplied.encode(), expected.encode()):
             return reply({"error": "unauthorized"}, 401)

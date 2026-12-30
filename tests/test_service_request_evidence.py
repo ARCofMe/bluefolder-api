@@ -94,17 +94,33 @@ class TestVerifiedContactRoute(unittest.TestCase):
         self.raw=fixture()
         self.client=create_app(C).test_client()
         self.url='/service-requests/123/verified-contact'
-        self.key={'X-ARCOM-API-Key':'synthetic'}
-        self.enabled={'ARCOM_WRAPPER_API_KEY':'synthetic','ARCOM_ENABLE_VERIFIED_CONTACT':'true'}
+        self.dedicated="synthetic-contact-fixture-key-only-123456789"
+        self.key={'X-ARCOM-API-Key':self.dedicated}
+        self.enabled={'ARCOM_WRAPPER_API_KEY':'synthetic','ARCOM_VERIFIED_CONTACT_API_KEY':self.dedicated,'ARCOM_ENABLE_VERIFIED_CONTACT':'true'}
     def test_feature_off_and_no_key(self):
         with patch.dict(os.environ,{},clear=True):
             self.assertEqual(self.client.get(self.url).status_code,503)
         with patch.dict(os.environ,{'ARCOM_WRAPPER_API_KEY':'synthetic'},clear=True):
+            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
+        with patch.dict(os.environ,{**self.enabled,'ARCOM_ENABLE_VERIFIED_CONTACT':'false'},clear=True):
             self.assertEqual(self.client.get(self.url,headers=self.key).status_code,403)
         self.assertEqual(self.calls,[])
     def test_wrong_key(self):
         with patch.dict(os.environ,self.enabled,clear=True):
             self.assertEqual(self.client.get(self.url).status_code,401)
+        self.assertEqual(self.calls,[])
+    def test_shared_key_never_authorizes_pii(self):
+        with patch.dict(os.environ,self.enabled,clear=True):
+            self.assertEqual(self.client.get(self.url,headers={'X-ARCOM-API-Key':'synthetic'}).status_code,401)
+        with patch.dict(os.environ,{**self.enabled,'ARCOM_WRAPPER_API_KEY':self.dedicated},clear=True):
+            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
+        with patch.dict(os.environ,{**self.enabled,'ARCOM_VERIFIED_CONTACT_API_KEY':'short'},clear=True):
+            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
+        self.assertEqual(self.calls,[])
+    def test_contact_key_cannot_authorize_legacy_or_aggregate_routes(self):
+        with patch.dict(os.environ,self.enabled,clear=True):
+            for url in ('/service-requests/123','/service-requests/123/contact-assignment-evidence','/users'):
+                self.assertEqual(self.client.get(url,headers=self.key).status_code,401)
         self.assertEqual(self.calls,[])
     def test_minimal_candidate(self):
         with patch.dict(os.environ,self.enabled,clear=True):
@@ -139,4 +155,4 @@ def test_health_revision_preserves_existing_json_contract(monkeypatch):
     result = app.test_client().get("/health")
     assert result.status_code == 200
     assert result.get_json() == {"status": "ok"}
-    assert result.headers["X-ARCOM-Connector-Revision"] == "contact-evidence-v2"
+    assert result.headers["X-ARCOM-Connector-Revision"] == "contact-evidence-v3"
