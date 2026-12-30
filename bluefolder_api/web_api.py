@@ -1,6 +1,7 @@
 """Small JSON/HTTP facade for Power Platform and other integrations."""
 
 import os
+import hmac
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
@@ -9,6 +10,7 @@ from flask import Flask, jsonify, request
 from .client import BlueFolderClient
 from .exceptions import BlueFolderError, BlueFolderQueryError
 from .service_requests import SUPPORTED_DATE_FIELDS
+from .service_request_evidence import EvidenceError, summarize_service_request, verified_contact_for_sr
 
 
 def create_app(client_factory=BlueFolderClient):
@@ -31,7 +33,10 @@ def create_app(client_factory=BlueFolderClient):
 
     @app.get("/health")
     def health():
-        return jsonify({"status": "ok"})
+        # Header-only capability marker: keep the existing JSON contract unchanged.
+        response = jsonify({"status": "ok"})
+        response.headers["X-ARCOM-Connector-Revision"] = "contact-evidence-v1"
+        return response
 
     @app.get("/users")
     def users():
@@ -110,6 +115,54 @@ def create_app(client_factory=BlueFolderClient):
             return jsonify({"serviceRequest": client.service_requests._parse_service_request(sr)})
         except (BlueFolderError, ValueError) as exc:
             return jsonify({"error": str(exc)}), 502
+
+    @app.get("/service-requests/<int:service_request_id>/contact-assignment-evidence")
+    def service_request_contact_assignment_evidence(service_request_id):
+        """One existing SR; diagnostic output excludes raw contact and history data."""
+        expected = os.getenv("ARCOM_WRAPPER_API_KEY")
+        if not expected:
+            return jsonify({"error": "evidence route requires configured wrapper authentication"}), 503
+        supplied = request.headers.get("X-ARCOM-API-Key", "")
+        if not hmac.compare_digest(supplied.encode(), expected.encode()):
+            return jsonify({"error": "unauthorized"}), 401
+        if not 0 < service_request_id <= 2147483647:
+            return jsonify({"error": "invalid service request identifier"}), 400
+        if request.args:
+            return jsonify({"error": "evidence route does not accept query parameters"}), 400
+        try:
+            raw = client_factory().service_requests.get_by_id(service_request_id)
+            result = summarize_service_request(raw, str(service_request_id))
+            response = jsonify(result)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        except (BlueFolderError, EvidenceError, ValueError):
+            return jsonify({"error": "source evidence could not be verified"}), 502
+
+    @app.get("/service-requests/<int:service_request_id>/verified-contact")
+    def service_request_verified_contact(service_request_id):
+        """Opt-in internal restricted PII route; existing general SR response is unchanged."""
+        def reply(payload, status):
+            response = jsonify(payload)
+            response.status_code = status
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+            return response
+
+        expected = os.getenv("ARCOM_WRAPPER_API_KEY")
+        if not expected:
+            return reply({"error": "verified contact requires configured wrapper authentication"}, 503)
+        supplied = request.headers.get("X-ARCOM-API-Key", "")
+        if not hmac.compare_digest(supplied.encode(), expected.encode()):
+            return reply({"error": "unauthorized"}, 401)
+        if os.getenv("ARCOM_ENABLE_VERIFIED_CONTACT") != "true":
+            return reply({"error": "verified contact route disabled"}, 403)
+        if not 0 < service_request_id <= 2147483647 or request.args:
+            return reply({"error": "invalid verified contact request"}, 400)
+        try:
+            raw = client_factory().service_requests.get_by_id(service_request_id)
+            return reply(verified_contact_for_sr(raw, str(service_request_id)), 200)
+        except (BlueFolderError, EvidenceError, ValueError):
+            return reply({"error": "verified contact unavailable"}, 502)
 
     @app.get("/customer-locations/<location_id>")
     def customer_location(location_id):
