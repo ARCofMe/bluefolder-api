@@ -129,12 +129,17 @@ def test_list_for_range_includes_status_fields(sr, monkeypatch):
     assert rows == [
         {
             "id": "123",
-            "subject": "Test SR",
+            "linkedToServiceRequestId": None,
+            "description": "Test SR",
+            "detailedDescription": None,
+            "complaint": None,
             "status": "Need Parts/Schedule",
             "statusName": "Need Parts/Schedule",
             "statusLastUpdated": "2026.04.01 08:00 AM",
             "statusAgeHours": "12",
             "customerId": "456",
+            "customerName": None,
+            "customerLocationId": None,
             "externalId": None,
             "address": "180 E Hebron Rd",
             "city": "Hebron",
@@ -158,6 +163,7 @@ def test_list_for_range_includes_status_fields(sr, monkeypatch):
                 }
             ],
             "modelNumber": "WRS325SDHZ",
+            "serialNumber": None,
             "brand": "Whirlpool",
             "applianceType": "Refrigerator",
         }
@@ -221,6 +227,10 @@ def test_service_request_helpers_validate_required_ids(sr):
         ("Problem Description\r\nNO POWER\r\n\r\nWarranty boilerplate", "NO POWER"),
         ("GenAI Symptoms\nIce maker not producing ice\n\nGenerated notes", "Ice maker not producing ice"),
         ("GenAI Symptoms: Washer will not drain\n\nGenerated notes", "Washer will not drain"),
+        ("GENAI SYMPTOMS\r\nDryer runs cold", "Dryer runs cold"),
+        ("GenAI Symptoms\n", None),
+        ("GenAI Symptoms appear in the device log", "GenAI Symptoms appear in the device log"),
+        ("GenAI Symptoms\nFirst symptom\nSecond symptom\n\nMore notes", "First symptom\nSecond symptom"),
         (
             " GenAI Summary: The customer called about their refrigerator not producing water and ice. "
             "They had previously spoken to a technician who provided troubleshooting steps, but the issue persisted. "

@@ -139,4 +139,4 @@ def test_health_revision_preserves_existing_json_contract(monkeypatch):
     result = app.test_client().get("/health")
     assert result.status_code == 200
     assert result.get_json() == {"status": "ok"}
-    assert result.headers["X-ARCOM-Connector-Revision"] == "contact-evidence-v1"
+    assert result.headers["X-ARCOM-Connector-Revision"] == "contact-evidence-v2"

@@ -586,6 +586,13 @@ class BlueFolderServiceRequests(BlueFolderBase):
             value = first_paragraph[marker_index + len(symptoms_marker):].strip()
             return value or None
 
+        # Some sources put an unpunctuated heading on its own line.
+        # Strip only an exact heading, not complaint text beginning with it.
+        symptoms_heading = "genai symptoms"
+        first_line, _, remaining = first_paragraph.partition("\n")
+        if first_line.strip().lower() == symptoms_heading:
+            return remaining.strip() or None
+
         problem_heading = "problem description"
         if first_paragraph_lower == problem_heading:
             return None

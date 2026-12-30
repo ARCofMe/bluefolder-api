@@ -8,11 +8,12 @@ class FakeServiceRequests:
 
     def list_for_range_with_filters(self, **kwargs):
         self.calls.append(kwargs)
-        return ([{"id": "103476", "status": "Scheduled", "customerName": "Example"}], {"dateField": "dateTimeCreated", "wasDefaulted": False, "startDate": kwargs["start_date"], "endDate": kwargs["end_date"]})
+        return ([{"id": "103476", "status": "Scheduled", "customerName": "Example"}], {"dateField": kwargs["date_field"], "wasDefaulted": False, "startDate": kwargs["start_date"], "endDate": kwargs["end_date"]})
 
 
 class FakeClient:
-    service_requests = FakeServiceRequests()
+    def __init__(self):
+        self.service_requests = FakeServiceRequests()
 
 
 def test_list_service_requests_converts_iso_dates_and_returns_array():
