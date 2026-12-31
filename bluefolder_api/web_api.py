@@ -27,10 +27,6 @@ def create_app(client_factory=BlueFolderClient):
     def require_wrapper_key():
         if request.path == "/health":
             return None
-        # The exact PII endpoint enforces its own stronger, separate key.
-        # No other route accepts that key in place of the wrapper key.
-        if request.endpoint == "service_request_verified_contact":
-            return None
         if not _authorized():
             return jsonify({"error": "unauthorized"}), 401
         return None
@@ -152,18 +148,16 @@ def create_app(client_factory=BlueFolderClient):
             response.headers["Pragma"] = "no-cache"
             return response
 
-        wrapper_key = os.getenv("ARCOM_WRAPPER_API_KEY", "")
-        expected = os.getenv("ARCOM_VERIFIED_CONTACT_API_KEY", "")
-        # Require a distinct dedicated secret; the shared connector key can never
-        # authorize contact PII, even if the feature flag is set accidentally.
-        if (not wrapper_key or len(expected) < 32
-                or not expected.isascii()
-                or hmac.compare_digest(expected.encode(), wrapper_key.encode())):
+        expected = os.getenv("ARCOM_WRAPPER_API_KEY", "")
+        # Contact data must never be available through the optional unauthenticated
+        # mode used by legacy routes in local development.
+        if len(expected) < 32 or not expected.isascii():
             return reply({"error": "verified contact authentication unavailable"}, 503)
         supplied = request.headers.get("X-ARCOM-API-Key", "")
         if not hmac.compare_digest(supplied.encode(), expected.encode()):
             return reply({"error": "unauthorized"}, 401)
-        if os.getenv("ARCOM_ENABLE_VERIFIED_CONTACT") != "true":
+        if (os.getenv("ARCOM_ENABLE_VERIFIED_CONTACT") != "true"
+                or os.getenv("ARCOM_ENABLE_SHARED_KEY_VERIFIED_CONTACT") != "true"):
             return reply({"error": "verified contact route disabled"}, 403)
         if not 0 < service_request_id <= 2147483647 or request.args:
             return reply({"error": "invalid verified contact request"}, 400)

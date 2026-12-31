@@ -94,34 +94,37 @@ class TestVerifiedContactRoute(unittest.TestCase):
         self.raw=fixture()
         self.client=create_app(C).test_client()
         self.url='/service-requests/123/verified-contact'
-        self.dedicated="synthetic-contact-fixture-key-only-123456789"
-        self.key={'X-ARCOM-API-Key':self.dedicated}
-        self.enabled={'ARCOM_WRAPPER_API_KEY':'synthetic','ARCOM_VERIFIED_CONTACT_API_KEY':self.dedicated,'ARCOM_ENABLE_VERIFIED_CONTACT':'true'}
+        self.shared="synthetic-wrapper-fixture-key-only-123456789"
+        self.key={'X-ARCOM-API-Key':self.shared}
+        self.enabled={'ARCOM_WRAPPER_API_KEY':self.shared,'ARCOM_ENABLE_VERIFIED_CONTACT':'true','ARCOM_ENABLE_SHARED_KEY_VERIFIED_CONTACT':'true'}
     def test_feature_off_and_no_key(self):
-        with patch.dict(os.environ,{},clear=True):
+        with patch.dict(os.environ,{'ARCOM_ENABLE_VERIFIED_CONTACT':'true'},clear=True):
             self.assertEqual(self.client.get(self.url).status_code,503)
-        with patch.dict(os.environ,{'ARCOM_WRAPPER_API_KEY':'synthetic'},clear=True):
-            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
+        with patch.dict(os.environ,{'ARCOM_WRAPPER_API_KEY':self.shared},clear=True):
+            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,403)
         with patch.dict(os.environ,{**self.enabled,'ARCOM_ENABLE_VERIFIED_CONTACT':'false'},clear=True):
+            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,403)
+        self.assertEqual(self.calls,[])
+    def test_shared_key_requires_separate_opt_in(self):
+        with patch.dict(os.environ,{'ARCOM_WRAPPER_API_KEY':self.shared,'ARCOM_ENABLE_VERIFIED_CONTACT':'true'},clear=True):
             self.assertEqual(self.client.get(self.url,headers=self.key).status_code,403)
         self.assertEqual(self.calls,[])
     def test_wrong_key(self):
         with patch.dict(os.environ,self.enabled,clear=True):
             self.assertEqual(self.client.get(self.url).status_code,401)
+            self.assertEqual(self.client.get(self.url,headers={'X-ARCOM-API-Key':'wrong'}).status_code,401)
         self.assertEqual(self.calls,[])
-    def test_shared_key_never_authorizes_pii(self):
+    def test_shared_key_requires_strong_configuration(self):
+        for key in ('', 'short', 'non-ascii-ü' * 5):
+            with patch.dict(os.environ,{**self.enabled,'ARCOM_WRAPPER_API_KEY':key},clear=True):
+                self.assertEqual(self.client.get(self.url,headers={'X-ARCOM-API-Key':key}).status_code,503)
+        self.assertEqual(self.calls,[])
+    def test_shared_key_still_respects_legacy_authentication(self):
         with patch.dict(os.environ,self.enabled,clear=True):
-            self.assertEqual(self.client.get(self.url,headers={'X-ARCOM-API-Key':'synthetic'}).status_code,401)
-        with patch.dict(os.environ,{**self.enabled,'ARCOM_WRAPPER_API_KEY':self.dedicated},clear=True):
-            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
-        with patch.dict(os.environ,{**self.enabled,'ARCOM_VERIFIED_CONTACT_API_KEY':'short'},clear=True):
-            self.assertEqual(self.client.get(self.url,headers=self.key).status_code,503)
-        self.assertEqual(self.calls,[])
-    def test_contact_key_cannot_authorize_legacy_or_aggregate_routes(self):
-        with patch.dict(os.environ,self.enabled,clear=True):
-            for url in ('/service-requests/123','/service-requests/123/contact-assignment-evidence','/users'):
-                self.assertEqual(self.client.get(url,headers=self.key).status_code,401)
-        self.assertEqual(self.calls,[])
+            self.assertEqual(self.client.get('/service-requests/123/contact-assignment-evidence').status_code,401)
+            res=self.client.get('/service-requests/123/contact-assignment-evidence',headers=self.key)
+            self.assertEqual(res.status_code,200)
+        self.assertEqual(self.calls,[123])
     def test_minimal_candidate(self):
         with patch.dict(os.environ,self.enabled,clear=True):
             res=self.client.get(self.url,headers=self.key)

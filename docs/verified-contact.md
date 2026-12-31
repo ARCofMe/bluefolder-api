@@ -1,9 +1,22 @@
-# Verified service-request contact (opt-in)
-This route is a read-only, separately credentialed integration for server-side callers. No existing connector or service-request response payload is modified.
+# Verified service-request contact (opt-in, shared wrapper key)
 
-- Keep `ARCOM_ENABLE_VERIFIED_CONTACT` unset or false until an authorized server connection and run-only access are verified.
-- Set a unique, random, ASCII secret of at least 32 characters as `ARCOM_VERIFIED_CONTACT_API_KEY` on the existing service. Do not use the shared `ARCOM_WRAPPER_API_KEY`, source API key, or a user password. Keep the secret in the hosting secret store and the restricted integration connection. Do not commit, log or send it in messages.
-- Configure a distinct server-side connector with one GET operation, `/service-requests/{serviceRequestId}/verified-contact`. Authenticate using the dedicated key in `X-ARCOM-API-Key`. The dedicated key cannot authorize existing routes and the shared key cannot authorize this route.
-- The endpoint requires the exact linked source service request and returns one candidate only if its source identity and single distinct number are verified. Multiple distinct, malformed, missing, ambiguous or mismatched values are not a candidate. Response is no-store. This verifies source linkage, not real-world ownership.
-- Apply the feature flag only after validating limited authorized caller access, secure action inputs/outputs, no raw-phone diagnostics, and a conditional, blank-only native mapping. If access is uncertain leave the route disabled.
-- No notification, payment, visit, assignment, service request or material write is made to the source. Never interpret historical assignment completion as proof of a native visit.
+This candidate uses the existing `ARCOM_WRAPPER_API_KEY` for the read-only
+verified-contact route. It does not require a second Power Platform connection
+or a second server secret. No deployment or enablement is implied.
+
+- Keep `ARCOM_ENABLE_SHARED_KEY_VERIFIED_CONTACT` unset or false until the existing
+  connection's access and the blank-only Dataverse mapping are reviewed.
+  Both this flag and `ARCOM_ENABLE_VERIFIED_CONTACT` must be true to enable the route.
+- The route requires the configured wrapper key to be ASCII and at least 32
+  characters. Missing or weak configuration fails closed even when legacy
+  routes allow unauthenticated local development.
+- The shared key now authorizes this route as well as existing wrapper routes.
+  Every holder of that key can request a linked phone candidate when enabled.
+  Review connection and run-only access before enabling the flag.
+- The existing connector can add a single GET operation for
+  `/service-requests/{serviceRequestId}/verified-contact`. Protect flow
+  inputs/outputs and do not log raw phone numbers.
+- Only an exact source-linked request with one verified candidate returns a
+  phone. Ambiguous, malformed and mismatched source values remain rejected.
+  Responses are no-store. This verifies source linkage, not real-world ownership.
+- Do not overwrite an existing customer phone. Do not write to BlueFolder.
