@@ -36,6 +36,7 @@ def create_app(client_factory=BlueFolderClient):
         # Header-only capability marker: keep the existing JSON contract unchanged.
         response = jsonify({"status": "ok"})
         response.headers["X-ARCOM-Connector-Revision"] = "contact-evidence-v3"
+        response.headers["X-ARCOM-Contact-Auth-Mode"] = "shared-wrapper-opt-in-v1"
         return response
 
     @app.get("/users")
