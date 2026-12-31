@@ -10,13 +10,17 @@ import base64
 import time
 from urllib.parse import urlparse
 
-# Retry support is optional so unit tests can run without the requests/urllib3 extras.
+# HTTP pooling and transport exceptions are optional in lightweight tests.
 try:
     from requests.adapters import HTTPAdapter
-    from urllib3.util.retry import Retry
 except Exception:  # pragma: no cover - fallback when requests isn't installed
     HTTPAdapter = None
-    Retry = None
+
+try:
+    from requests.exceptions import ConnectionError as RequestsConnectionError, Timeout
+    _TRANSIENT_TRANSPORT_ERRORS = (RequestsConnectionError, Timeout)
+except ImportError:  # pragma: no cover - lightweight test stub
+    _TRANSIENT_TRANSPORT_ERRORS = ()
 
 try:  # optional in test environments
     from dotenv import load_dotenv
@@ -193,26 +197,14 @@ class BlueFolderBase(ABC):
         # Optional Host header override (useful when BLUEFOLDER_BASE_URL points to an IP)
         self._host_header = os.getenv("BLUEFOLDER_HOST_HEADER") if use_host_header else None
 
-        # Configure retries on the session
-        if HTTPAdapter and Retry:
+        # Pool connections, but never let the transport replay POSTs. BlueFolder
+        # uses POST for reads and writes; _perform_request decides what is safe.
+        if HTTPAdapter:
             try:
-                retry_total = int(os.getenv("BLUEFOLDER_RETRY_TOTAL") or 3)
-                retry_backoff = float(os.getenv("BLUEFOLDER_RETRY_BACKOFF") or 1)
                 pool_connections = int(os.getenv("BLUEFOLDER_POOL_CONNECTIONS") or 20)
                 pool_maxsize = int(os.getenv("BLUEFOLDER_POOL_MAXSIZE") or 20)
-                retry = Retry(
-                    total=retry_total,
-                    connect=retry_total,
-                    read=retry_total,
-                    status=0,
-                    backoff_factor=retry_backoff,
-                    status_forcelist=[429, 500, 502, 503, 504],
-                    allowed_methods=["POST"],
-                    raise_on_status=False,
-                    respect_retry_after_header=True,
-                )
                 adapter = HTTPAdapter(
-                    max_retries=retry,
+                    max_retries=0,
                     pool_connections=pool_connections,
                     pool_maxsize=pool_maxsize,
                 )
@@ -269,11 +261,15 @@ class BlueFolderBase(ABC):
         )
 
     def _is_retryable_action(self, action: str) -> bool:
-        normalized = (action or "").lower()
-        mutating = any(token in normalized for token in ("add", "edit", "delete", "complete"))
-        if not mutating:
-            return True
-        return os.getenv("BLUEFOLDER_RETRY_MUTATIONS", "").lower() in {"1", "true", "yes"}
+        # Unknown actions fail closed. A timed-out mutation may already have
+        # succeeded upstream, so replaying it could create a duplicate.
+        name = urlparse(action or "").path.rsplit("/", 1)[-1].lower()
+        if name.endswith(".aspx"):
+            name = name[:-5]
+        return name in {
+            "get", "list", "gethistory", "getlocation", "getcontact",
+            "getcustomfields", "getassignmentlist", "listroles", "download",
+        }
 
     def _build_request_url(self, action: str, override_url: str | None = None) -> str:
         return override_url or f"{self.base_url.rstrip('/')}/{self.domain}/{action}.aspx"
@@ -331,12 +327,21 @@ class BlueFolderBase(ABC):
         for attempt in range(1, attempts + 1):
             logger.debug("BlueFolder request id=%s attempt=%s", request_id, attempt)
             started = time.monotonic()
-            response = self.session.post(
-                url,
-                data=payload,
-                headers=headers,
-                timeout=self.timeout,
-            )
+            try:
+                response = self.session.post(
+                    url,
+                    data=payload,
+                    headers=headers,
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                )
+            except _TRANSIENT_TRANSPORT_ERRORS:
+                if attempt >= attempts:
+                    raise
+                logger.warning("BlueFolder transport failure, retrying read action %s (%s/%s).",
+                               action, attempt, attempts - 1)
+                time.sleep(retry_backoff * attempt)
+                continue
             try:
                 self.session.last_response_headers = dict(getattr(response, "headers", {}) or {})
             except Exception:

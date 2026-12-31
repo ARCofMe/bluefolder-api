@@ -33,7 +33,7 @@ class DummySession:
     def __init__(self):
         self.calls = []
 
-    def post(self, url, data=None, headers=None, timeout=None):
+    def post(self, url, data=None, headers=None, timeout=None, **kwargs):
         self.calls.append({"url": url, "data": data})
 
         class Resp:
