@@ -8,7 +8,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Provide lightweight stubs for external deps if not installed
-if "requests" not in sys.modules:
+try:
+    import requests
+except ImportError:
 
     class DummyResp:
         status_code = 200
@@ -19,7 +21,7 @@ if "requests" not in sys.modules:
         def __init__(self):
             self.calls = []
 
-        def post(self, url, data=None, headers=None, timeout=None):
+        def post(self, url, data=None, headers=None, timeout=None, **kwargs):
             self.calls.append({"url": url, "data": data, "headers": headers, "timeout": timeout})
             return DummyResp()
 

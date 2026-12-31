@@ -10,7 +10,7 @@ class DummySession:
         self.calls = []
         self.next_response = None
 
-    def post(self, url, data=None, headers=None, timeout=None):
+    def post(self, url, data=None, headers=None, timeout=None, **kwargs):
         self.calls.append({"url": url, "data": data, "headers": headers, "timeout": timeout})
         if self.next_response is not None:
             response = self.next_response

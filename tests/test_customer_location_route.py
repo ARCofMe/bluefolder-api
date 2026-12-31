@@ -26,7 +26,7 @@ class Session:
         self.payload = payload
         self.calls = []
 
-    def post(self, url, data=None, headers=None, timeout=None):
+    def post(self, url, data=None, headers=None, timeout=None, **kwargs):
         self.calls.append((url, data))
         return SimpleNamespace(status_code=200, content=self.payload,
                                text=self.payload.decode(), headers={})

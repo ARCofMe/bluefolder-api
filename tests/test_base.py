@@ -146,12 +146,24 @@ def test_empty_parse_error_retries_before_raising(monkeypatch):
     assert calls["count"] == 3
 
 
-def test_post_raw_uses_auth_headers_and_timeout():
+def test_post_raw_uses_auth_headers_and_timeout(monkeypatch):
     """_post_raw should use the same auth/session behavior as standard posts."""
     d = DummyDomain()
+    calls = []
+
+    class Response:
+        status_code = 200
+        headers = {}
+        text = "<response/>"
+
+    def post(url, **kwargs):
+        calls.append({"url": url, **kwargs})
+        return Response()
+
+    monkeypatch.setattr(d.session, "post", post)
     d._post_raw("users/list.aspx", "<request />")
 
-    call = d.session.calls[-1]
+    call = calls[-1]
     assert call["url"] == "https://testaccount.bluefolder.com/api/2.0/users/list.aspx"
     assert call["headers"]["Authorization"].startswith("Basic ")
     assert call["timeout"] == d.timeout

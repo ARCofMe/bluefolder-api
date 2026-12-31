@@ -59,7 +59,10 @@ Hardening knobs:
 - `BLUEFOLDER_TIMEOUT_SECONDS`: request timeout in seconds
 - `BLUEFOLDER_RETRY_TOTAL`: transient HTTP retry count for safe/read-style actions
 - `BLUEFOLDER_RETRY_BACKOFF`: retry backoff base in seconds
-- `BLUEFOLDER_RETRY_MUTATIONS=true`: allow retries for add/edit/delete style actions
+- Only explicitly recognized read actions are retried. Writes and unknown actions
+  are never automatically replayed, even if `BLUEFOLDER_RETRY_MUTATIONS` is set.
+  After an ambiguous write outcome, reconcile against the source before retrying.
+  HTTP redirects are not followed for API POSTs; configure the canonical API URL.
 - `BLUEFOLDER_EMPTY_RESPONSE_RETRY_TOTAL`: retry count for empty XML responses
 - `BLUEFOLDER_HOST_HEADER`: optional upstream host header when routing through a proxy/IP
 - `BLUEFOLDER_MAX_ATTACHMENT_BYTES`: maximum decoded upload size for attachments
